@@ -7,7 +7,6 @@ use std::{
 };
 
 pub(super) const DISCOVERY_BYTES: u64 = 8 * 1024 * 1024;
-pub(super) const SESSION_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Count wire bytes before Gitoxide's metadata parsers can retain them.
 pub(super) struct Input<R> {

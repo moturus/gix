@@ -150,7 +150,7 @@ impl Prepared {
     }
 }
 
-use input::{DISCOVERY_BYTES, Input, SESSION_BYTES};
+use input::{DISCOVERY_BYTES, Input};
 use session::{InputClosed, Session};
 
 const MAX_SESSIONS: usize = 3;
@@ -364,12 +364,15 @@ impl client::blocking_io::Transport for Transport {
         on_into_read: client::MessageKind,
         trace: bool,
     ) -> Result<client::blocking_io::RequestWriter<'_>, client::Error> {
-        let (_, connection, _) = self
+        let (service, connection, _) = self
             .connection
             .as_mut()
             .ok_or(client::Error::MissingHandshake)?;
-        // This raises the cumulative ceiling; discovery bytes remain counted.
-        self.response_limit.store(SESSION_BYTES, Ordering::Relaxed);
+        let limit = match service {
+            Service::UploadPack => u64::MAX,
+            Service::ReceivePack => crate::network::MAX_CONTROL_RESPONSE_BYTES,
+        };
+        self.response_limit.store(limit, Ordering::Relaxed);
         connection.request(write_mode, on_into_read, trace)
     }
 }
