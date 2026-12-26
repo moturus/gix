@@ -8,7 +8,7 @@ use gix_transport::{Protocol, Service, client::blocking_io::Transport};
 
 use crate::{cancellation::Cancellation, http::Adapter, https_url::HttpsUrl, prompt, ssh};
 
-const MAX_RESPONSE_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_CONTROL_RESPONSE_BYTES: u64 = 128 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Policy {
@@ -85,19 +85,19 @@ impl Policy {
         }
         validate_url(&url)?;
         let cancellation = self.cancellation.clone();
+        // Upload-pack replies can contain the complete fetched pack.
+        let (protocol, response_limit) = match service {
+            Service::UploadPack => (Protocol::V2, u64::MAX),
+            Service::ReceivePack => (Protocol::V1, MAX_CONTROL_RESPONSE_BYTES),
+        };
         let adapter = Adapter::new(
             &self.ca_bundle,
             staging,
-            MAX_RESPONSE_BYTES,
+            response_limit,
             service,
             Box::new(move |origin| prompt::ask(origin, &cancellation)),
             self.cancellation.clone(),
         )?;
-        // Receive-pack has no protocol V2, and V1 sends no Git-Protocol header.
-        let protocol = match service {
-            Service::UploadPack => Protocol::V2,
-            Service::ReceivePack => Protocol::V1,
-        };
         Ok(Box::new(
             gix_transport::client::blocking_io::http::Transport::new_http(
                 adapter, url, protocol, false,

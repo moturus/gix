@@ -169,6 +169,12 @@ impl Client {
                 follow_discovery_redirects,
             )?
         };
+        let response_limit = if input_file.is_none() {
+            self.response_limit
+                .min(crate::network::MAX_CONTROL_RESPONSE_BYTES)
+        } else {
+            self.response_limit
+        };
         let input_metadata = input_file.as_ref().map(File::metadata).transpose()?;
         let limit = self.upload_limit();
         if input_metadata.is_some_and(|metadata| !metadata.is_file() || metadata.len() > limit) {
@@ -197,7 +203,7 @@ impl Client {
                 command,
                 output,
                 input_file.take(),
-                self.response_limit,
+                response_limit,
                 &self.cancellation,
             )?;
             let parsed = curl::parse_metadata(&captured.stderr, &nonce, captured.body_size);

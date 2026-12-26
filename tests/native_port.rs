@@ -4097,7 +4097,23 @@ fn check_thin_pack(repo: &gix::Repository, output: &Path) -> Result {
     let hash = gix::hash::Kind::Sha1;
     let a = repo.write_blob(b"A")?.detach();
     let b = repo.write_blob(b"B")?.detach();
-    let mut data = pack::data::header::encode(pack::data::Version::V2, 2).to_vec();
+    // Cross the former entry limit both in the received pack and when appending A.
+    const BLOBS: u32 = 65_535;
+    let mut data = pack::data::header::encode(pack::data::Version::V2, BLOBS + 2).to_vec();
+    let mut compressor = gix::zlib::stream::deflate::Compress::new(gix::zlib::Compression::NONE);
+    let mut compressed = [0; 32];
+    for i in 0..BLOBS {
+        let blob = i.to_be_bytes();
+        pack::data::entry::Header::Blob.write_to(blob.len() as u64, &mut data)?;
+        compressor.reset();
+        let status = compressor.compress(
+            &blob,
+            &mut compressed,
+            gix::zlib::stream::deflate::FlushCompress::Finish,
+        )?;
+        assert_eq!(status, gix::zlib::Status::StreamEnd);
+        data.extend_from_slice(&compressed[..compressor.total_out() as usize]);
+    }
     // C refers to B, which arrives as a delta from A. Both A and B are also local.
     for (base_id, result) in [(b, b'C'), (a, b'B')] {
         let delta = [1, 1, 1, result];
@@ -4127,7 +4143,8 @@ fn check_thin_pack(repo: &gix::Repository, output: &Path) -> Result {
         },
     )?;
     assert_eq!(
-        outcome.index.num_objects, 3,
+        outcome.index.num_objects,
+        BLOBS + 3,
         "append A once; B is already incoming"
     );
     let completed = fs::read(
